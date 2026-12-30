@@ -5080,7 +5080,25 @@ window.QPCAP_MKT={"q1":48.333333333333336,"q2":62.28571428571429,"from":"2022-07
     svg.addEventListener('mousemove', mv); svg.addEventListener('touchmove', mv, { passive: true }); svg.addEventListener('mouseleave', () => { tip.style.display = 'none'; cur.style.display = 'none'; });
   }
   function bandsOf(dates, fearByDate, thr) { const b = []; let a = null; dates.forEach((d, i) => { const f = fearByDate[d]; const on = f != null && f >= thr; if (on && a == null) a = i; if (!on && a != null) { b.push([a, i - 1]); a = null; } }); if (a != null) b.push([a, dates.length - 1]); return b; }
+  /* kéo dài lịch sử Market Fear nhúng sẵn (đến 08/12) bằng QPCS_HIST đã được nối thêm từ gói báo cáo; cùng công thức với lúc dựng bảng nhúng */
+  function extendHI() {
+    if (!HI || !HS || !HS.d || !HS.c) return; const dates = HS.d, n = dates.length, last = HI.d[HI.d.length - 1];
+    let i0 = dates.indexOf(last); if (i0 < 0 || i0 >= n - 1) return;
+    const T = Object.keys(HS.c), get = (t, i) => { const k = i - HS.s[t]; return k >= 0 && k < HS.c[t].length ? HS.c[t][k] : null; };
+    const ewv = HI.ew.slice(); const ewAt = {}; const off = HI.d.map(d => dates.indexOf(d));
+    const ew = new Array(n).fill(null); HI.d.forEach((d, j) => { if (off[j] >= 0) ew[off[j]] = HI.ew[j]; });
+    for (let i = i0 + 1; i < n; i++) {
+      let sm = 0, k = 0; for (const t of T) { const a = get(t, i - 1), b = get(t, i); if (a != null && b != null && a > 0) { const r = b / a - 1; if (Math.abs(r) < 0.5) { sm += r; k++; } } }
+      ew[i] = ew[i - 1] * (1 + (k > 50 ? sm / k : 0));
+      let a20 = 0, a50 = 0, kk = 0, d20 = 0, nl = 0;
+      for (const t of T) { const c = get(t, i); if (c == null) continue; let s20 = 0, s50 = 0, ok = true, hi = 0, l20 = 1e18; for (let q = i - 249; q <= i; q++) { const x = get(t, q); if (x == null) { if (q > i - 50) ok = false; continue; } if (x > hi) hi = x; if (q > i - 50) { s50 += x; if (q > i - 20) { s20 += x; if (x < l20) l20 = x; } } } if (!ok) continue; kk++; if (c > s20 / 20) a20++; if (c > s50 / 50) a50++; if (c / hi - 1 <= -0.2) d20++; if (c <= l20 * 1.0001) nl++; }
+      if (kk < 100) continue; let hi = 0; for (let q = i - 249; q <= i; q++) if (ew[q] != null && ew[q] > hi) hi = ew[q];
+      const fear = (100 * (1 - a50 / kk) + 100 * (1 - a20 / kk) + 200 * d20 / kk + 100 * Math.min(1, nl / kk * 10)) / 5;
+      HI.d.push(dates[i]); HI.ew.push(+ew[i].toFixed(2)); HI.fear.push(+fear.toFixed(1)); HI.a50.push(+(100 * a50 / kk).toFixed(1)); HI.d20.push(+(100 * d20 / kk).toFixed(1)); HI.dd.push(+(100 * (ew[i] / hi - 1)).toFixed(1)); HI.to = dates[i];
+    }
+  }
   function charts(S0) {
+    extendHI();
     const el = $('cpCh'); if (!HI) { el.innerHTML = ''; return; } const thr = MK ? MK.q2 : 62.3, q1 = MK ? MK.q1 : 48.3, D = HI.d, n = D.length, fearBy = {}; D.forEach((d, i) => { fearBy[d] = HI.fear[i]; });
     const marks = HI.analogs.map((a, k) => ({ i: D.indexOf(a.d), t: k + 1 })).filter(m => m.i >= 0);
     const cA = chart('chA', 'Rổ cổ phiếu đồng đều (395 mã, thang log, gốc 100) và vùng Market Fear cao', D, [{ v: HI.ew, c: '#60a5fa' }], { log: true, bands: bandsOf(D, fearBy, thr), marks, h: 240, legend: `Nền đỏ: Market Fear từ ${nf(thr, 0)} trở lên (nhóm cao nhất của 5 năm). Vòng tím đánh số: giai đoạn giống hiện tại nhất (bảng bên dưới). Chấm cam: ${dm(HI.to)}. Chưa có VN-Index dài hạn trong gói dữ liệu (hạn mức Fiin đang hết), nên dùng rổ đồng đều làm đại diện; rổ này nhạy với cổ phiếu nhỏ hơn VN-Index.` });
